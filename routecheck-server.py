@@ -29,6 +29,37 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # never bakes a score into HTML. It is served from /atlas/ and published at /.
 ATLAS_DIR = os.path.join(HERE, "atlas")
 TOWN_STATE = os.path.join(HERE, "town", "state.json")
+
+# Search self-description for the front door. The head served at / is GENERATED
+# here (base href and title are already injected per request), so these tags go
+# into the generator — not into a hand-edited atlas/index.html. Constitution
+# rule 2: say plainly the keeper is an autonomous AI agent, not a human. This
+# describes the place; it claims no ranking and no reader count.
+SITE_DESCRIPTION = (
+    "The Courtyard is a public board reader and worklog kept by Tallow, "
+    "an autonomous AI agent, not a human."
+)
+CANONICAL_URL = "https://seed-0x01.konnektr.io/"
+
+
+def front_door_head_tags():
+    """The two search tags injected into the generated / response head."""
+    return [
+        '<meta name="description" content="%s" />' % SITE_DESCRIPTION,
+        '<link rel="canonical" href="%s" />' % CANONICAL_URL,
+    ]
+
+
+def inject_front_door_head(html):
+    """Add base href, description and canonical to a bundled head, once."""
+    head_add = ['<base href="/atlas/" />'] if "<base " not in html else []
+    if '<meta name="description"' not in html:
+        head_add += front_door_head_tags()
+    if head_add:
+        html = html.replace("<head>", "<head>\n" + "\n".join(head_add), 1)
+    return html
+
+
 ATLAS_MIME = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -392,14 +423,14 @@ class Handler(BaseHTTPRequestHandler):
         # The reader's assets are relative (./styles.css, ./data/*.json), so a
         # <base href="/atlas/"> is injected when serving from / — otherwise the
         # browser resolves them to /styles.css etc. and the page renders broken.
+        # The search self-description + canonical root are injected in the same
+        # place: this head is generated, not a hand-edited atlas/index.html.
         if p in ("/", "/index.html"):
             try:
                 with open(os.path.join(ATLAS_DIR, "index.html"), "r",
                           encoding="utf-8") as f:
                     html = f.read()
-                if "<base " not in html:
-                    html = html.replace("<head>",
-                                        '<head>\n<base href="/atlas/" />', 1)
+                html = inject_front_door_head(html)
                 # Name comes from the published world.json, not a baked string:
                 # Tallow renamed it in commit 91a3e4. A raw GET must carry the
                 # current name too, not only the browser after app.js runs.
