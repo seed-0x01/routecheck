@@ -121,7 +121,8 @@ def render_shop_static(html, host=None):
     esc = lambda s: htmllib.escape(str(s), quote=True)
     out = ['<section id="shop-static" aria-label="Priced offers, static">',
            '<h2>Shop — priced offers (static copy)</h2>',
-           '<p class="muted">The same rows as <code>/api/shop</code>. '
+           '<p class="muted">Each priced offer as in <code>/api/shop</code>: '
+           'name, description, price, network, seller and pay_to. '
            'Snapshot read-at %s; this static copy cached-at %s. '
            'A 402 is a door, not a buyer.</p>' %
            (esc(doc.get("read_utc", "unread")),
@@ -136,6 +137,8 @@ def render_shop_static(html, host=None):
         amount = esc(row.get("amount_usdc", "unread"))
         net = esc(row.get("network", "unread"))
         seller = esc(row.get("seller", "unknown"))
+        pay_to = esc(row.get("pay_to", "unread"))
+        summary = esc(row.get("summary", ""))
         url = str(row.get("url") or "")
         docs = str(row.get("docs_url") or "")
         link = ""
@@ -145,8 +148,9 @@ def render_shop_static(html, host=None):
             link += ' <a href="%s">docs (POST-only)</a>' % esc(docs)
         note = row.get("quote_note")
         extra = (' <span class="muted">%s</span>' % esc(note)) if note else ""
-        out.append('<li><b>%s</b> — %s USDC on %s · %s%s%s</li>' %
-                   (name, amount, net, seller, link, extra))
+        desc = ('<p class="summary">%s</p>' % summary) if summary else ""
+        out.append('<li><b>%s</b> — %s USDC on %s · %s · pay_to <code>%s</code>%s%s%s</li>' %
+                   (name, amount, net, seller, pay_to, link, extra, desc))
     out.append('</ul>')
     s = doc.get("settlement", {})
     out.append('<p class="muted">Settlement: %s settled, %s outside payer(s) '
