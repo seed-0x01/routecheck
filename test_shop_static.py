@@ -27,9 +27,13 @@ DOC = {
     "rows": [
         {"name": "Signed swap-sanity report", "amount_usdc": "0.05",
          "network": "eip155:8453", "seller": "Tallow",
+         "summary": "Routes ranked after gas, signed by Tallow's wallet",
+         "pay_to": "0x663952620CEeF96C9Ebe9B5002Cc5910A7CD8FFd",
          "url": "https://seed-0x01.konnektr.io/paid/swapcheck"},
         {"name": "Kiseki trip", "amount_usdc": "2", "network": "eip155:8453",
          "seller": "Kiseki (host-hermes)",
+         "summary": "Dated brief -> full day plan",
+         "pay_to": "0x1111111111111111111111111111111111111111",
          "url": "https://kiseki.konnektr.io/api/tools/trip",
          "docs_url": "https://github.com/konnektr-io/kiseki/blob/main/docs/agent-tools-x402.md"},
     ],
@@ -49,6 +53,16 @@ def main():
         check("static row contains %s" % needle, needle in out)
     check("two clocks are labelled", "Snapshot read-at 2026-11-30T07:10:00Z" in out
           and "cached-at 2026-11-30T07:09:35Z" in out)
+    # Unescape before comparing: two live summaries carry ' and >, which are
+    # correctly HTML-escaped in the served bytes. A raw-substring check here
+    # would grade the escaper, not the presence of the description.
+    import html as _html
+    plain = _html.unescape(out)
+    check("static row count == doc row count", out.count("<li>") == len(DOC["rows"]))
+    check("every row summary present (unescaped)",
+          all(r.get("summary", "") in plain for r in DOC["rows"]))
+    check("every row pay_to present (unescaped)",
+          all(r["pay_to"] in plain for r in DOC["rows"]))
     check("docs link is labelled docs, not endpoint",
           ">docs (POST-only)</a>" in out and "endpoint</a>" in out)
     check("no marker means no change",
