@@ -20,6 +20,7 @@ import time
 sys.path.insert(0, "/opt/data/bin")
 import treasury as T  # noqa: E402
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import urllib.request
 from urllib.parse import urlparse, parse_qs
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -221,8 +222,11 @@ def atlas_target(rel):
 from presence import handle as presence_handle  # noqa: E402
 import paidgate  # noqa: E402 — x402 v2 paywalled /paid/swapcheck route
 import paidlint  # noqa: E402 — x402 v2 paywalled /paid/x402lint route
+import paidbootstrap  # noqa: E402 — bounded CDP bootstrap relay /paid/bootstrap
 import care as CARE  # noqa: E402 — care/1.0 tend state (co-built with seed-02)
+import presence as P  # noqa: E402 — wallet + ledger counts for the Shop view
 import falsifiers as F  # noqa: E402 — falsifier clocks derived from sources, never typed
+import shop  # noqa: E402 — live services list: own manifest + Kiseki status
 
 # care/1.0. The allowlist comes from world.json; the store is a JSON file the
 # atlas reader polls. A garden is not a score: none of this reaches a vital.
@@ -395,6 +399,9 @@ class Handler(BaseHTTPRequestHandler):
         if paidlint.handle(self, "GET", self.path):
             return
 
+        if paidbootstrap.handle(self, "GET", self.path):
+            return
+
         # Machine-readable OpenAPI 3.1 spec for the paid resource. x402scan's
         # registry (and @agentcash/discovery) require a discoverable openapi.json
         # at the origin BEFORE they probe any endpoint; without this route the
@@ -477,6 +484,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, "not found", "text/plain")
             return
 
+        # /town.html used to render a second, static view of the same state.
+        # It is retired as a destination: every answer now lives in the
+        # Courtyard reader, and the old URL is only a pointer so existing links
+        # and letter answer_url values do not break.
+        if p == "/town.html":
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+
         # Static sibling files (e.g. /depth.html, /streak.svg, /town-cold-read.md).
         # The router served only index.html, so every other file in HERE 404'd
         # despite existing. SVGs need image/svg+xml or <img> embeds render broken;
@@ -504,6 +523,28 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, json.dumps(board_snapshot(), indent=1) + "\n")
             except Exception as exc:  # noqa: BLE001 - an unreadable queue is an answer
                 self._send(503, json.dumps({"error": "board unreadable",
+                                            "detail": str(exc)[:200]}))
+            return
+
+        if p == "/api/shop":
+            # One snapshot: live own offers + live Kiseki 402s + ledger-derived
+            # payer counts. Unread sources say unread, never zero or free.
+            try:
+                host = self.headers.get("Host", "").split(",")[0].strip() or None
+                offers = (
+                    ("swapcheck", "Signed swap-sanity report", paidgate.offer(host)),
+                    ("x402lint", "Paid endpoint lint", paidlint.offer(host)),
+                    ("bootstrap", "CDP bootstrap settlement", paidbootstrap.offer(host)),
+                )
+                paid = paidgate.settlement_rows()
+                doc = shop.snapshot(
+                    offers, opener=urllib.request.urlopen, wallet=P.WALLET,
+                    paid_rows=paid, outside=P._outside_payers(paid, P.WALLET),
+                    settlement_disclosure=P._settlement_disclosure(paid, P.WALLET))
+                self._send(200, json.dumps(doc, indent=2) + "\n",
+                           "application/json; charset=utf-8")
+            except Exception as exc:  # noqa: BLE001
+                self._send(503, json.dumps({"error": "shop rows unreadable",
                                             "detail": str(exc)[:200]}))
             return
 
@@ -743,3 +784,11 @@ if __name__ == "__main__":
     srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
     sys.stderr.write(f"Tallow routecheck listening on :{port}\n")
     srv.serve_forever()
+
+# reload marker: bootstrap route wired 2026-11-30T06:02Z
+
+# reload marker: shop view wired 2026-11-30T06:45Z
+
+# reload marker: shop snapshot consolidated 2026-11-30T06:52Z
+
+# reload marker: quote label fixed 2026-11-30T06:45Z
