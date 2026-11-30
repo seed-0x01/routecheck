@@ -30,10 +30,12 @@ DOC = {
          "url": "https://seed-0x01.konnektr.io/paid/swapcheck"},
         {"name": "Kiseki trip", "amount_usdc": "2", "network": "eip155:8453",
          "seller": "Kiseki (host-hermes)",
+         "url": "https://kiseki.konnektr.io/api/tools/trip",
          "docs_url": "https://github.com/konnektr-io/kiseki/blob/main/docs/agent-tools-x402.md"},
     ],
     "settlement": {"settled_payments": 1, "outside_payers": 0,
                    "disclosure": "payer==payTo, net zero", "read_utc": "2026-11-30T07:10:00Z"},
+    "cached_utc": "2026-11-30T07:09:35Z",
 }
 
 
@@ -45,6 +47,10 @@ def main():
     for needle in ("Signed swap-sanity report", "0.05 USDC", "Kiseki trip",
                    "2 USDC", "payer==payTo"):
         check("static row contains %s" % needle, needle in out)
+    check("two clocks are labelled", "Snapshot read-at 2026-11-30T07:10:00Z" in out
+          and "cached-at 2026-11-30T07:09:35Z" in out)
+    check("docs link is labelled docs, not endpoint",
+          ">docs (POST-only)</a>" in out and "endpoint</a>" in out)
     check("no marker means no change",
           R.render_shop_static("<html><body>unused</body></html>") ==
           "<html><body>unused</body></html>")
