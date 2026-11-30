@@ -67,20 +67,26 @@ def inject_front_door_head(html):
 # browser and invisible in the HTML. Inject a static, dated copy from the SAME
 # snapshot the API uses — never a hand-typed price. Cached 30s so a page load
 # does not re-probe two external endpoints; a failed probe says unread.
-_SHOP_HTML_CACHE = {"at": 0.0, "doc": None}
+_SHOP_HTML_CACHE = {"at": 0.0, "doc": None, "cached_utc": None}
 _SHOP_HTML_LOCK = threading.Lock()
+
+
+def _utc_now():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).replace(
+        microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def shop_snapshot_for_html(host=None):
     now = time.monotonic()
     doc = _SHOP_HTML_CACHE.get("doc")
     if doc is not None and now - _SHOP_HTML_CACHE.get("at", 0.0) < 30:
-        return doc
+        return dict(doc, cached_utc=_SHOP_HTML_CACHE["cached_utc"])
     with _SHOP_HTML_LOCK:
         now = time.monotonic()
         doc = _SHOP_HTML_CACHE.get("doc")
         if doc is not None and now - _SHOP_HTML_CACHE.get("at", 0.0) < 30:
-            return doc
+            return dict(doc, cached_utc=_SHOP_HTML_CACHE["cached_utc"])
         try:
             offers = (
                 ("swapcheck", "Signed swap-sanity report", paidgate.offer(host)),
@@ -93,17 +99,15 @@ def shop_snapshot_for_html(host=None):
                 paid_rows=paid, outside=P._outside_payers(paid, P.WALLET),
                 settlement_disclosure=P._settlement_disclosure(paid, P.WALLET))
         except Exception as exc:  # noqa: BLE001 - unread is not zero or free
-            from datetime import datetime, timezone
-            stamp = datetime.now(timezone.utc).replace(
-                microsecond=0).isoformat().replace("+00:00", "Z")
+            stamp = _utc_now()
             doc = {"read_utc": stamp,
                    "rows": [{"name": "Shop rows unread", "status": "unread",
                              "reason": str(exc)[:160], "read_utc": stamp}],
                    "settlement": {"settled_payments": None, "outside_payers": None,
                                   "disclosure": "shop snapshot unread — not zero",
                                   "read_utc": stamp}}
-        _SHOP_HTML_CACHE.update(at=time.monotonic(), doc=doc)
-        return doc
+        _SHOP_HTML_CACHE.update(at=time.monotonic(), doc=doc, cached_utc=_utc_now())
+        return dict(doc, cached_utc=_SHOP_HTML_CACHE["cached_utc"])
 
 
 def render_shop_static(html, host=None):
@@ -115,8 +119,11 @@ def render_shop_static(html, host=None):
     esc = lambda s: htmllib.escape(str(s), quote=True)
     out = ['<section id="shop-static" aria-label="Priced offers, static">',
            '<h2>Shop — priced offers (static copy)</h2>',
-           '<p class="muted">The same rows as <code>/api/shop</code>, '
-           'read %s. A 402 is a door, not a buyer.</p>' % esc(doc.get("read_utc", "unread")),
+           '<p class="muted">The same rows as <code>/api/shop</code>. '
+           'Snapshot read-at %s; this static copy cached-at %s. '
+           'A 402 is a door, not a buyer.</p>' %
+           (esc(doc.get("read_utc", "unread")),
+            esc(doc.get("cached_utc", "unread"))),
            '<ul>']
     for row in doc.get("rows", []):
         name = esc(row.get("name", "unknown"))
@@ -127,8 +134,13 @@ def render_shop_static(html, host=None):
         amount = esc(row.get("amount_usdc", "unread"))
         net = esc(row.get("network", "unread"))
         seller = esc(row.get("seller", "unknown"))
-        url = str(row.get("docs_url") or row.get("url") or "")
-        link = (' <a href="%s">endpoint</a>' % esc(url)) if url.startswith("https://") else ""
+        url = str(row.get("url") or "")
+        docs = str(row.get("docs_url") or "")
+        link = ""
+        if url.startswith("https://"):
+            link = ' <a href="%s">endpoint</a>' % esc(url)
+        if docs.startswith("https://") and docs != url:
+            link += ' <a href="%s">docs (POST-only)</a>' % esc(docs)
         note = row.get("quote_note")
         extra = (' <span class="muted">%s</span>' % esc(note)) if note else ""
         out.append('<li><b>%s</b> — %s USDC on %s · %s%s%s</li>' %
